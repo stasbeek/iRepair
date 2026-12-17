@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>iRepair 3D Simulator v20</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;user-select:none;-webkit-user-select:none;font-family:-apple-system,BlinkMacSystemFont,sans-serif}
+body{background:#181512;color:#f3efe8;overflow-x:hidden}
+#app{max-width:500px;margin:0 auto;min-height:100vh;display:flex;flex-direction:column}
+.top{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;background:#231e19;border-bottom:1px solid #3a3128;font-size:13px;font-weight:600}
+.pill{background:#2e2720;padding:5px 10px;border-radius:14px;border:1px solid #483d32;color:#f3efe8;cursor:pointer}
+.scene{position:relative;width:100%;height:395px;background:#1c1916;border-bottom:1px solid #3a3128}
+canvas{width:100%;height:100%;display:block;touch-action:none}
+.cam-bar{position:absolute;bottom:8px;left:8px;display:flex;gap:6px}
+.cam-btn{background:rgba(30,26,22,.88);border:1px solid #574a3c;color:#efe9df;padding:5px 9px;border-radius:8px;font-size:12px}
+.cam-btn.act{background:#d97706;border-color:#f59e0b;color:#fff}
+.work-badge{position:absolute;top:8px;left:50%;transform:translateX(-50%);background:rgba(24,20,16,.92);border:1px solid #d97706;padding:5px 12px;border-radius:16px;font-size:12px;color:#fbbf24;display:none;white-space:nowrap}
+.tabs{display:flex;background:#231e19;border-bottom:1px solid #3a3128}
+.tab{flex:1;padding:10px 2px;text-align:center;font-size:11px;color:#a89c8e;border-bottom:2px solid transparent}
+.tab.act{color:#f59e0b;border-bottom-color:#f59e0b;font-weight:600}
+.panel{padding:12px;flex:1}
+.card{background:#26211c;border:1px solid #3d342b;border-radius:12px;padding:12px;margin-bottom:10px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.btn{width:100%;padding:12px;border:none;border-radius:10px;background:linear-gradient(180deg,#d97706,#b45309);color:#fff;font-weight:700;font-size:14px;margin-top:8px;position:relative;overflow:hidden}
+.btn:disabled{opacity:.6}
+.btn.sec{background:#362f27;border:1px solid #52473b}
+.prog{position:absolute;left:0;top:0;bottom:0;background:rgba(255,255,255,.22);width:0%}
+.tag{font-size:11px;padding:3px 7px;border-radius:6px;background:#362f27;color:#fbbf24}
+.overlay{position:fixed;inset:0;background:rgba(16,13,10,.95);z-index:20;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:20px}
+.box{width:100%;max-width:360px;background:#241f1a;border:1px solid #483d32;border-radius:16px;padding:18px}
+.h1{font-size:20px;font-weight:800;text-align:center;margin-bottom:6px;color:#fbbf24}
+.sub{font-size:12px;color:#a89c8e;text-align:center;margin-bottom:14px}
+.set-row{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #332c24;font-size:13px}
+input[type=range]{width:120px;accent-color:#d97706}
+.toast{position:fixed;top:52px;left:50%;transform:translateX(-50%);background:#29231d;border:1px solid #f59e0b;padding:7px 14px;border-radius:12px;font-size:12px;z-index:30;display:none}
+.bar-bg{height:6px;background:#181512;border-radius:4px;overflow:hidden;margin-top:5px}
+.bar-fill{height:100%;transition:width .2s}
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="top">
+    <button class="pill" id="btnMenu">☰ Меню</button>
+    <div class="pill">💰 $<span id="uiMoney">500</span></div>
+    <div class="pill">⭐ <span id="uiRep">10</span> <span id="uiFps" style="color:#a89c8e;margin-left:4px"></span></div>
+  </div>
+  <div class="scene">
+    <canvas id="cv"></canvas>
+    <div class="work-badge" id="workBadge">⏳ Работа: 10с</div>
+    <div class="cam-bar">
+      <button class="cam-btn act" data-cam="top">📐 Стол</button>
+      <button class="cam-btn" data-cam="3d">🎲 3D</button>
+      <button class="cam-btn" data-cam="board">🔬 Плата</button>
+    </div>
+  </div>
+  <div class="tabs">
+    <div class="tab act" data-tab="bench">🔧 Верстак</div>
+    <div class="tab" data-tab="orders">📋 Заказы</div>
+    <div class="tab" data-tab="parts">📦 Запчасти</div>
+    <div class="tab" data-tab="shop">🛠 Инструм.</div>
+  </div>
+  <div class="panel" id="panel"></div>
+</div>
+<div class="toast" id="toast"></div>
+<div class="overlay" id="menuOverlay">
+  <div class="box" id="menuBox"></div>
+</div>
+<script>
+const S = {
+  money: 500, rep: 10, done: 0, tab: 'bench',
+  cfg: { sfx: true, music: true, fps: true, sens: 1.0, light: 0.9 },
+  tools: { heat: false, solder: false },
+  cond: { screw: 100, pry: 100, heat: 100, solder: 100 },
+  stock: { bat: 1, cam: 1, tap: 1, scr: 1, ic: 1 },
+  cam: { rx: 0, ry: 0, zoom: 1.08, px: 0, py: 0 },
+  tCam: { rx: 0, ry: 0, zoom: 1.08, px: 0, py: 0 },
+  part: { scr: 0, shd: 0, bat: 0, cam: 0, tap: 0 },
+  tPart: { scr: 0, shd: 0, bat: 0, cam: 0, tap: 0 },
+  screws: 0, work: null, toolAnim: null, order: null, orders: []
+};
+
+const PARTS_CATALOG = [
+  { id:'bat', name:'🔋 L-аккумулятор Оригинал', desc:'Для замены изношенной батареи', price:45 },
+  { id:'cam', name:'📷 Блок двойных камер', desc:'Основной + широкоугольный модуль', price:75 },
+  { id:'tap', name:'📳 Модуль Taptic Engine', desc:'Линейный вибропривод Apple', price:35 },
+  { id:'scr', name:'📱 OLED-дисплей в сборе', desc:'Матрица Super Retina с рамкой', price:95 },
+  { id:'ic',  name:'🔲 Контроллер питания PMIC', desc:'Микросхема для пайки на плате', price:50 }
+];
+
+const MODELS = [
+  { name:'iPhone 13 Pro', body:'#4a5568', rim:'#94a3b8', edge:'#334155' },
+  { name:'iPhone 14 Pro', body:'#3b3346', rim:'#7e718f', edge:'#272130' },
+  { name:'iPhone 15 Pro', body:'#5c5852', rim:'#a8a298', edge:'#3f3c37' },
+  { name:'iPhone 15 Pro Max', body:'#2b333e', rim:'#64748b', edge:'#1b2028' }
+];
+
+const JOBS = [
+  { id:'bat', name:'Замена L-аккумулятора', pay:180, steps:[
+    {t:'Выкрутить нижние винты Pentalobe и снять OLED-экран', tool:'screw', pts:[[-15,106],[15,106]], sec:6, risk:5, act:()=>{S.screws+=2;S.tPart.scr=1;}},
+    {t:'Выкрутить винты и снять защитные экраны платы', tool:'screw', pts:[[28,-46],[28,-18],[28,10]], sec:7, risk:6, act:()=>{S.screws+=4;S.tPart.shd=1;}},
+    {t:'Демонтировать старый L-аккумулятор', tool:'pry', pts:[[-14,12],[-14,48]], sec:10, risk:10, act:()=>{S.tPart.bat=1;}},
+    {t:'Установить новый L-аккумулятор со склада', tool:'pry', pts:[[-14,12],[-14,48]], reqPart:'bat', sec:9, risk:8, act:()=>{S.tPart.bat=0;}},
+    {t:'Закрутить защитные экраны и нижние винты', tool:'screw', pts:[[28,-18],[-15,106],[15,106]], sec:7, risk:4, act:()=>{S.screws=0;S.tPart.shd=0;S.tPart.scr=0;}}
+  ]},
+  { id:'cam', name:'Замена блока двойных камер', pay:240, steps:[
+    {t:'Прогреть периметр рамки и снять дисплей', tool:'heat', pts:[[-46,-70],[46,-70],[46,70],[-46,70]], sec:7, risk:6, act:()=>{S.screws+=2;S.tPart.scr=1;}},
+    {t:'Открутить защитные пластины шлейфов на плате', tool:'screw', pts:[[28,-46],[28,-18]], sec:6, risk:5, act:()=>{S.screws+=4;S.tPart.shd=1;}},
+    {t:'Извлечь неисправный модуль двойных камер', tool:'pry', pts:[[-22,-76]], sec:9, risk:12, act:()=>{S.tPart.cam=1;}},
+    {t:'Установить новый модуль камер со склада', tool:'pry', pts:[[-22,-76]], reqPart:'cam', sec:9, risk:9, act:()=>{S.tPart.cam=0;}},
+    {t:'Прикрутить экраны платы и нижние винты', tool:'screw', pts:[[28,-46],[-15,106],[15,106]], sec:6, risk:4, act:()=>{S.screws=0;S.tPart.shd=0;S.tPart.scr=0;}}
+  ]},
+  { id:'tap', name:'Замена Taptic Engine', pay:165, steps:[
+    {t:'Выкрутить нижние винты и отложить дисплей', tool:'screw', pts:[[-15,106],[15,106]], sec:6, risk:5, act:()=>{S.screws+=2;S.tPart.scr=1;}},
+    {t:'Открутить винты крепления Taptic Engine', tool:'screw', pts:[[-32,82],[-16,82],[0,82]], sec:8, risk:7, act:()=>{S.screws+=3;S.tPart.tap=1;}},
+    {t:'Прикрутить новый Taptic Engine со склада', tool:'screw', pts:[[-32,82],[-16,82],[0,82]], reqPart:'tap', sec:8, risk:6, act:()=>{S.tPart.tap=0;}},
+    {t:'Закрыть экран и вкрутить нижние винты Pentalobe', tool:'screw', pts:[[-15,106],[15,106]], sec:6, risk:4, act:()=>{S.screws=0;S.tPart.scr=0;}}
+  ]},
+  { id:'scr', name:'Замена разбитого OLED-дисплея', pay:260, steps:[
+    {t:'Выкрутить нижние винты Pentalobe и снять битый экран', tool:'screw', pts:[[-15,106],[15,106]], sec:7, risk:6, act:()=>{S.screws+=2;S.tPart.scr=1;}},
+    {t:'Открутить защитную пластину шлейфов дисплея', tool:'screw', pts:[[28,-46],[28,-18]], sec:6, risk:5, act:()=>{S.screws+=3;S.tPart.shd=1;}},
+    {t:'Подключить и уложить новый OLED-дисплей со склада', tool:'pry', pts:[[14,-30],[0,0]], reqPart:'scr', sec:9, risk:8, act:()=>{S.tPart.shd=0;S.tPart.scr=0;}},
+    {t:'Закрутить нижние винты Pentalobe', tool:'screw', pts:[[-15,106],[15,106]], sec:6, risk:4, act:()=>{S.screws=0;}}
+  ]},
+  { id:'pmic', name:'Пайка контроллера на плате', pay:320, req:'solder', steps:[
+    {t:'Прогреть края дисплея и снять экран на коврик', tool:'heat', pts:[[-46,-70],[46,-70],[46,70],[-46,70]], sec:7, risk:6, act:()=>{S.screws+=2;S.tPart.scr=1;}},
+    {t:'Выкрутить винты и снять защитные экраны с платы', tool:'screw', pts:[[28,-46],[28,-18],[28,10]], sec:7, risk:7, act:()=>{S.screws+=5;S.tPart.shd=1;}},
+    {t:'Выпаять и установить контроллер PMIC на плате', tool:'solder', pts:[[28,-22]], reqPart:'ic', sec:12, risk:16, act:()=>{}},
+    {t:'Прикрутить защитные экраны и нижние винты', tool:'screw', pts:[[28,-18],[-15,106],[15,106]], sec:7, risk:5, act:()=>{S.screws=0;S.tPart.shd=0;S.tPart.scr=0;}}
+  ]}
+];
+
+let ac = null, bgTimer = null;
+function initAudio(){ if(!ac) ac = new (window.AudioContext||window.webkitAudioContext)(); if(ac.state==='suspended') ac.resume(); }
+function beep(f,d,t='sine',v=0.05){
+  if(!S.cfg.sfx) return; initAudio();
+  const o=ac.createOscillator(), g=ac.createGain();
+  o.type=t; o.frequency.value=f; g.gain.value=v;
+  o.connect(g); g.connect(ac.destination); o.start();
+  g.gain.exponentialRampToValueAtTime(0.001, ac.currentTime+d); o.stop(ac.currentTime+d);
+}
+function startMusic(){
+  if(bgTimer) clearInterval(bgTimer);
+  const notes=[261.6,329.6,392.0,493.9,392.0,329.6]; let idx=0;
+  bgTimer = setInterval(()=>{
+    if(!S.cfg.music || !ac || ac.state!=='running') return;
+    const o=ac.createOscillator(), g=ac.createGain();
+    o.type='triangle'; o.frequency.value=notes[idx++%notes.length]; g.gain.value=0.018;
+    o.connect(g); g.connect(ac.destination); o.start();
+    g.gain.exponentialRampToValueAtTime(0.0001, ac.currentTime+0.7); o.stop(ac.currentTime+0.75);
+  }, 850);
+}
+function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.style.display='block'; clearTimeout(t._id); t._id=setTimeout(()=>t.style.display='none',2400); }
+
+function getRisk(st){
+  const c = S.cond[st.tool] ?? 100;
+  const wearPenalty = Math.round((100 - c) * 0.35);
+  return Math.min(75, st.risk + wearPenalty);
+}
+
+function genOrders(){
+  S.orders = Array.from({length:4}, (_,i)=>{
+    const j = JOBS[Math.floor(Math.random()*JOBS.length)];
+    const m = MODELS[Math.floor(Math.random()*MODELS.length)];
+    const names = ['Алексей','Мария','Дмитрий','Елена','Тимур','Анна'];
+    return { uid:Date.now()+i, model:m.name, theme:m, client:names[Math.floor(Math.random()*names.length)], job:j, pay:j.pay + Math.floor(Math.random()*40) };
+  });
+}
+function pickOrder(o){
+  S.order = { ...o, step:0 };
+  S.part = { scr:0, shd:0, bat:0, cam:0, tap:0 };
+  S.tPart = { scr:0, shd:0, bat:0, cam:0, tap:0 };
+  S.screws = 0; S.work = null; S.tab = 'bench'; render();
+}
+
+function runStep(){
+  if(!S.order || S.work) return;
+  const st = S.order.job.steps[S.order.step];
+  if(st.tool==='heat' && !S.tools.heat){ toast('Нужен термофен из вкладки Инструменты!'); return; }
+  if(st.tool==='solder' && !S.tools.solder){ toast('Нужна паяльная станция из вкладки Инструменты!'); return; }
+  if((S.cond[st.tool]??100) <= 0){ toast('Инструмент изношен до 0%! Почини его в «🛠 Инструм.»'); return; }
+  if(st.reqPart && (S.stock[st.reqPart]||0) <= 0){
+    const pObj = PARTS_CATALOG.find(x=>x.id===st.reqPart);
+    toast(`Нет детали на складе! Купи в «📦 Запчасти»: ${pObj?pObj.name:st.reqPart}`);
+    return;
+  }
+  initAudio(); beep(520,0.08);
+  S.work = { left: st.sec, total: st.sec, st };
+  S.toolAnim = { type: st.tool, pts: st.pts || [[0,0]], t: 0 };
+  document.getElementById('workBadge').style.display = 'block';
+  render();
+}
+
+setInterval(()=>{
+  if(!S.work) return;
+  S.work.left = Math.max(0, +(S.work.left - 0.1).toFixed(1));
+  document.getElementById('workBadge').textContent = `⏳ Работа: ${S.work.left.toFixed(1)}с`;
+  const pb = document.getElementById('workProg');
+  if(pb) pb.style.width = `${((S.work.total - S.work.left)/S.work.total)*100}%`;
+  if(S.work.left <= 0){
+    const st = S.work.st;
+    const totalRisk = getRisk(st);
+    S.work = null; S.toolAnim = null;
+    document.getElementById('workBadge').style.display = 'none';
+    const wear = 7 + Math.floor(Math.random()*6);
+    S.cond[st.tool] = Math.max(0, (S.cond[st.tool]??100) - wear);
+
+    if(Math.random()*100 < totalRisk){
+      const fine = 25; S.money = Math.max(0, S.money - fine);
+      beep(160,0.25,'sawtooth'); toast(`❌ Ошибка ремонта! Повреждён шлейф (-$${fine}). Повтори этап`);
+    } else {
+      if(st.reqPart) S.stock[st.reqPart] = Math.max(0, S.stock[st.reqPart] - 1);
+      st.act(); S.order.step++; beep(680,0.12);
+      if(S.order.step >= S.order.job.steps.length){
+        S.money += S.order.pay; S.rep += 2; S.done++;
+        beep(880,0.2); toast(`✅ Готово! Заработано +$${S.order.pay}`);
+        S.order = null; genOrders();
+      }
+    }
+    updateTop(); render();
+  }
+}, 100);
+
+function updateTop(){
+  document.getElementById('uiMoney').textContent = S.money;
+  document.getElementById('uiRep').textContent = S.rep;
+}
+
+function render(){
+  updateTop();
+  document.querySelectorAll('.tab').forEach(el=>el.classList.toggle('act', el.dataset.tab===S.tab));
+  const p = document.getElementById('panel');
+  if(S.tab==='bench'){
+    if(!S.order){
+      p.innerHTML = `<div class="card"><div style="font-weight:700;margin-bottom:4px">Верстак свободен</div><div style="font-size:12px;color:#a89c8e">Выбери заказ во вкладке «Заказы», чтобы начать ремонт.</div><button class="btn" id="goOrders">📋 Перейти к заказам</button></div>`;
+      document.getElementById('goOrders').onclick = ()=>{ S.tab='orders'; render(); };
+      return;
+    }
+    const st = S.order.job.steps[S.order.step];
+    const cond = S.cond[st.tool] ?? 100;
+    const risk = getRisk(st);
+    const reqInfo = st.reqPart ? `<div style="font-size:12px;color:${S.stock[st.reqPart]>0?'#34d399':'#f87171'};margin-top:4px">📦 На складе: ${S.stock[st.reqPart]} шт.</div>` : '';
+    p.innerHTML = `<div class="card">
+      <div class="row"><b>${S.order.model}</b><span class="tag">+$${S.order.pay}</span></div>
+      <div style="font-size:12px;color:#a89c8e;margin:4px 0 10px">Клиент: ${S.order.client} • ${S.order.job.name}</div>
+      <div class="row" style="font-size:12px;margin-bottom:6px">
+        <span>Этап ${S.order.step+1}/${S.order.job.steps.length} • Состояние: <b style="color:${cond>40?'#34d399':'#f87171'}">${cond}%</b></span>
+        <span style="color:${risk>20?'#f87171':'#f59e0b'}">Риск ошибки: ${risk}%</span>
+      </div>
+      <div style="font-size:14px;font-weight:600;margin-bottom:4px">${st.t}</div>
+      <div style="font-size:12px;color:#a89c8e">⏱ Время установки: ${st.sec} сек.</div>
+      ${reqInfo}
+      <button class="btn" id="btnDo" ${S.work?'disabled':''}><div class="prog" id="workProg"></div><span>${S.work?'Выполняется...':'🔧 Выполнить ('+st.sec+'с)'}</span></button>
+    </div>`;
+    document.getElementById('btnDo').onclick = runStep;
+  } else if(S.tab==='orders'){
+    p.innerHTML = `<div class="row" style="margin-bottom:8px"><b>Доступные заказы</b><button class="pill" id="btnRef">🔄 Обновить</button></div>` +
+      S.orders.map((o,idx)=>`<div class="card"><div class="row"><b>${o.model}</b><span class="tag">+$${o.pay}</span></div><div style="font-size:12px;color:#a89c8e;margin:4px 0">${o.client} • ${o.job.name}${o.job.req?' (нужна паяльная станция)':''}</div><button class="btn sec" data-pick="${idx}">Взять в ремонт</button></div>`).join('');
+    document.getElementById('btnRef').onclick = ()=>{ genOrders(); render(); };
+    p.querySelectorAll('[data-pick]').forEach(b=>b.onclick = ()=>pickOrder(S.orders[+b.dataset.pick]));
+  } else if(S.tab==='parts'){
+    p.innerHTML = `<div style="font-size:12px;color:#a89c8e;margin-bottom:8px">Закупай комплектующие на склад перед установкой в iPhone:</div>` +
+      PARTS_CATALOG.map(pt=>`<div class="card"><div class="row"><div><b>${pt.name}</b><div style="font-size:12px;color:#a89c8e">${pt.desc}</div><div style="font-size:12px;color:#fbbf24;margin-top:3px">В наличии: ${S.stock[pt.id]} шт.</div></div><button class="pill" data-buy-part="${pt.id}">+$${pt.price}</button></div></div>`).join('');
+    p.querySelectorAll('[data-buy-part]').forEach(b=>b.onclick = ()=>{
+      const pt = PARTS_CATALOG.find(x=>x.id===b.dataset.buyPart);
+      if(S.money >= pt.price){ S.money -= pt.price; S.stock[pt.id]++; beep(720,0.09); toast(`Куплено: ${pt.name}`); render(); }
+      else toast('Не хватает денег!');
+    });
+  } else if(S.tab==='shop'){
+    const renderTool = (id, name, desc, owned, buyPrice, fixPrice) => {
+      const c = S.cond[id];
+      const col = c > 50 ? '#34d399' : (c > 25 ? '#f59e0b' : '#ef4444');
+      if(!owned){
+        return `<div class="card"><div class="row"><div><b>${name}</b><div style="font-size:12px;color:#a89c8e">${desc}</div></div><button class="pill" data-buy-tool="${id}" data-price="${buyPrice}">$${buyPrice}</button></div></div>`;
+      }
+      return `<div class="card"><div class="row"><div><b>${name}</b><div style="font-size:12px;color:#a89c8e">${desc}</div></div><button class="pill" data-fix-tool="${id}" data-price="${fixPrice}" ${c>=100?'disabled':''}>${c>=100?'Исправно':'Починить $'+fixPrice}</button></div>
+      <div style="font-size:11px;color:#a89c8e;margin-top:6px">Состояние: <b style="color:${col}">${c}%</b> (износ повышает риск ошибки)</div>
+      <div class="bar-bg"><div class="bar-fill" style="width:${c}%;background:${col}"></div></div></div>`;
+    };
+    p.innerHTML =
+      renderTool('screw', '🪛 Набор отвёрток Pentalobe/Tri-point', 'Выкручивание корпусных и внутренних винтов', true, 0, 20) +
+      renderTool('pry', '🛠 Медиаторы и антистатическая лопатка', 'Безопасное отсоединение шлейфов и батареи', true, 0, 15) +
+      renderTool('heat', '🔥 Термофен с контролем температуры', 'Прогрев влагозащиты и снятие дисплеев', S.tools.heat, 150, 35) +
+      renderTool('solder', '🔬 Паяльная станция с микроскопом', 'Сложная пайка контроллеров на плате', S.tools.solder, 280, 50);
+
+    p.querySelectorAll('[data-buy-tool]').forEach(b=>b.onclick = ()=>{
+      const id = b.dataset.buyTool, pr = +b.dataset.price;
+      if(S.money >= pr){ S.money -= pr; S.tools[id] = true; S.cond[id] = 100; beep(750,0.1); render(); }
+      else toast('Не хватает денег!');
+    });
+    p.querySelectorAll('[data-fix-tool]').forEach(b=>b.onclick = ()=>{
+      const id = b.dataset.fixTool, pr = +b.dataset.price;
+      if(S.cond[id] >= 100) return;
+      if(S.money >= pr){ S.money -= pr; S.cond[id] = 100; beep(780,0.1); toast('Инструмент восстановлен до 100%!'); render(); }
+      else toast('Не хватает денег на обслуживание!');
+    });
+  }
+}
+
+function showMenu(mode='main'){
+  const ov = document.getElementById('menuOverlay'), bx = document.getElementById('menuBox');
+  ov.style.display = 'flex';
+  if(mode==='main'){
+    bx.innerHTML = `<div class="h1">iRepair 3D</div><div class="sub">Сервисный центр • Версия v20</div>
+      <button class="btn" id="mPlay">▶ Играть</button>
+      <button class="btn sec" id="mAch">🏆 Достижения (${S.done}/5)</button>
+      <button class="btn sec" id="mSet">⚙ Настройки</button>`;
+    document.getElementById('mPlay').onclick = ()=>{ initAudio(); startMusic(); ov.style.display='none'; };
+    document.getElementById('mAch').onclick = ()=>showMenu('ach');
+    document.getElementById('mSet').onclick = ()=>showMenu('set');
+  } else if(mode==='ach'){
+    bx.innerHTML = `<div class="h1">Достижения</div><div class="sub">Выполнено ремонтов: ${S.done}</div>
+      <div class="set-row"><span>Первый ремонт (1)</span><span>${S.done>=1?'✅':'🔒'}</span></div>
+      <div class="set-row"><span>Опытный мастер (5)</span><span>${S.done>=5?'✅':'🔒'}</span></div>
+      <div class="set-row"><span>Покупка паяльной станции</span><span>${S.tools.solder?'✅':'🔒'}</span></div>
+      <button class="btn sec" id="mBack">← Назад</button>`;
+    document.getElementById('mBack').onclick = ()=>showMenu('main');
+  } else {
+    bx.innerHTML = `<div class="h1">Настройки</div>
+      <div class="set-row"><span>🔊 Звуки инструментов</span><input type="checkbox" id="cSfx" ${S.cfg.sfx?'checked':''}></div>
+      <div class="set-row"><span>🎵 Фоновая музыка</span><input type="checkbox" id="cMus" ${S.cfg.music?'checked':''}></div>
+      <div class="set-row"><span>📊 Счётчик FPS</span><input type="checkbox" id="cFps" ${S.cfg.fps?'checked':''}></div>
+      <div class="set-row"><span>🎥 Чувствительность камеры</span><input type="range" id="rSens" min="0.4" max="2" step="0.1" value="${S.cfg.sens}"></div>
+      <div class="set-row"><span>💡 Свет лампы стола</span><input type="range" id="rLgt" min="0.4" max="1.2" step="0.05" value="${S.cfg.light}"></div>
+      <button class="btn" id="mSave">Готово</button>`;
+    document.getElementById('cSfx').onchange = e=>S.cfg.sfx=e.target.checked;
+    document.getElementById('cMus').onchange = e=>{ S.cfg.music=e.target.checked; if(S.cfg.music){initAudio();startMusic();} };
+    document.getElementById('cFps').onchange = e=>{ S.cfg.fps=e.target.checked; if(!S.cfg.fps) document.getElementById('uiFps').textContent=''; };
+    document.getElementById('rSens').oninput = e=>S.cfg.sens=+e.target.value;
+    document.getElementById('rLgt').oninput = e=>S.cfg.light=+e.target.value;
+    document.getElementById('mSave').onclick = ()=>showMenu('main');
+  }
+}
+
+document.getElementById('btnMenu').onclick = ()=>showMenu('main');
+document.querySelectorAll('.tab').forEach(el=>el.onclick = ()=>{ S.tab=el.dataset.tab; render(); });
+document.querySelectorAll('.cam-btn').forEach(el=>el.onclick = ()=>{
+  document.querySelectorAll('.cam-btn').forEach(b=>b.classList.remove('act'));
+  el.classList.add('act');
+  const m = el.dataset.cam;
+  if(m==='top') S.tCam = {rx:0,ry:0,zoom:1.08,px:0,py:0};
+  if(m==='3d') S.tCam = {rx:0.46,ry:-0.34,zoom:1.06,px:0,py:10};
+  if(m==='board') S.tCam = {rx:0.15,ry:0,zoom:1.75,px:0,py:55};
+});
+
+const cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+let W=0, H=0, dpr=1;
+function resize(){
+  const r = cv.getBoundingClientRect();
+  dpr = Math.min(window.devicePixelRatio||1, 3);
+  W = r.width; H = r.height;
+  cv.width = W*dpr; cv.height = H*dpr;
+}
+window.addEventListener('resize', resize); resize();
+
+let drag=false, lx=0, ly=0;
+cv.addEventListener('pointerdown', e=>{ drag=true; lx=e.clientX; ly=e.clientY; });
+window.addEventListener('pointermove', e=>{
+  if(!drag) return;
+  S.tCam.ry += (e.clientX-lx)*0.008*S.cfg.sens;
+  S.tCam.rx = Math.max(-0.7, Math.min(0.85, S.tCam.rx + (e.clientY-ly)*0.008*S.cfg.sens));
+  lx=e.clientX; ly=e.clientY;
+});
+window.addEventListener('pointerup', ()=>drag=false);
+
+function proj(x,y,z){
+  const cy=Math.cos(S.cam.ry), sy=Math.sin(S.cam.ry);
+  const cx=Math.cos(S.cam.rx), sx=Math.sin(S.cam.rx);
+  let x1 = x*cy - z*sy, z1 = x*sy + z*cy;
+  let y2 = y*cx - z1*sx, z2 = y*sx + z1*cx;
+  const f = (480 / (480 + z2)) * S.cam.zoom;
+  return { x: W*0.5 + S.cam.px + x1*f, y: H*0.48 + S.cam.py + y2*f, f };
+}
+
+function roundRectPts(cx, cy, w, h, r, segs=4){
+  const hw=w/2, hh=h/2, rr=Math.min(r, hw, hh), pts=[];
+  const corners=[
+    [cx+hw-rr, cy-hh+rr, -Math.PI/2, 0],
+    [cx+hw-rr, cy+hh-rr, 0, Math.PI/2],
+    [cx-hw+rr, cy+hh-rr, Math.PI/2, Math.PI],
+    [cx-hw+rr, cy-hh+rr, Math.PI, Math.PI*1.5]
+  ];
+  corners.forEach(([ox,oy,a0,a1])=>{
+    for(let i=0;i<=segs;i++){
+      const a = a0 + (a1-a0)*(i/segs);
+      pts.push([ox + Math.cos(a)*rr, oy + Math.sin(a)*rr]);
+    }
+  });
+  return pts;
+}
+
+function drawChassis3D(theme){
+  const w=108, h=220, r=19, z0=1.2, z1=10.5;
+  const pts = roundRectPts(0, 0, w, h, r, 5);
+  const bot = pts.map(([x,y])=>proj(x,y,z0));
+  const top = pts.map(([x,y])=>proj(x,y,z1));
+
+  ctx.save();
+  ctx.fillStyle='rgba(0,0,0,0.52)';
+  ctx.beginPath();
+  pts.forEach(([x,y],i)=>{ const p=proj(x+3,y+5,1.1); i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y); });
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+
+  for(let i=0;i<pts.length;i++){
+    const j=(i+1)%pts.length;
+    const nx = pts[j][1]-pts[i][1], ny = -(pts[j][0]-pts[i][0]);
+    const len = Math.hypot(nx,ny)||1;
+    const shade = (nx/len)*0.5 + (ny/len)*-0.7;
+    ctx.fillStyle = shade > 0.25 ? theme.rim : (shade > -0.25 ? theme.body : theme.edge);
+    ctx.beginPath();
+    ctx.moveTo(bot[i].x,bot[i].y); ctx.lineTo(bot[j].x,bot[j].y);
+    ctx.lineTo(top[j].x,top[j].y); ctx.lineTo(top[i].x,top[i].y);
+    ctx.closePath(); ctx.fill();
+  }
+
+  box3D(-55.2, -56, 4.2, 2.2, 11, 3.2, theme.rim, theme.edge, null);
+  box3D(-55.2, -32, 4.2, 2.2, 18, 3.2, theme.rim, theme.edge, null);
+  box3D(-55.2, -8, 4.2, 2.2, 18, 3.2, theme.rim, theme.edge, null);
+  box3D(55.2, -26, 4.2, 2.2, 28, 3.2, theme.rim, theme.edge, null);
+  box3D(-54.2, -78, 1.3, 1.2, 2.5, 9.1, '#111317', '#111317', null);
+  box3D(54.2, -78, 1.3, 1.2, 2.5, 9.1, '#111317', '#111317', null);
+  box3D(-54.2, 78, 1.3, 1.2, 2.5, 9.1, '#111317', '#111317', null);
+  box3D(54.2, 78, 1.3, 2.5, 2.5, 9.1, '#111317', '#111317', null);
+
+  box3D(0, 110.2, 3.8, 18, 1.6, 4.2, '#090a0d', '#090a0d', theme.rim);
+  [-15, 15].forEach(sx=>{
+    const sp = proj(sx, 110.4, 5.8);
+    ctx.beginPath(); ctx.arc(sp.x, sp.y, 1.5*sp.f, 0, Math.PI*2); ctx.fillStyle='#cbd5e1'; ctx.fill();
+  });
+  [-36,-31,-26, 26,31,36].forEach(hx=>{
+    const hp = proj(hx, 110.4, 5.8);
+    ctx.beginPath(); ctx.arc(hp.x, hp.y, 1.1*hp.f, 0, Math.PI*2); ctx.fillStyle='#050608'; ctx.fill();
+  });
+
+  ctx.fillStyle = theme.body;
+  ctx.beginPath(); top.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y)); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = theme.rim; ctx.lineWidth = 1.6; ctx.stroke();
+
+  const inPts = roundRectPts(0, 0, w-8, h-8, r-3, 5).map(([x,y])=>proj(x,y,z1-0.2));
+  ctx.fillStyle = '#131519';
+  ctx.beginPath(); inPts.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y)); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#2d323b'; ctx.lineWidth = 1; ctx.stroke();
+
+  const stepPts = roundRectPts(0, 0, w-14, h-14, r-5, 4).map(([x,y])=>proj(x,y,z1-0.1));
+  ctx.strokeStyle = 'rgba(148,163,184,0.14)'; ctx.lineWidth = 1;
+  ctx.beginPath(); stepPts.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y)); ctx.closePath(); ctx.stroke();
+  [[-44,-60],[44,-60],[-44,60],[44,60]].forEach(([gx,gy])=>box3D(gx,gy,z1-0.1,4,8,0.3,'#b45309','#78350f',null));
+}
+
+function box3D(x,y,z,w,h,d,topCol,sideCol,strokeCol){
+  const hw=w/2, hh=h/2;
+  const b0=proj(x-hw,y-hh,z), b1=proj(x+hw,y-hh,z), b2=proj(x+hw,y+hh,z), b3=proj(x-hw,y+hh,z);
+  const t0=proj(x-hw,y-hh,z+d), t1=proj(x+hw,y-hh,z+d), t2=proj(x+hw,y+hh,z+d), t3=proj(x-hw,y+hh,z+d);
+  ctx.lineJoin='round';
+  const faces = [[b0,b1,t1,t0],[b1,b2,t2,t1],[b2,b3,t3,t2],[b3,b0,t0,t3]];
+  ctx.fillStyle = sideCol;
+  faces.forEach(fc=>{
+    ctx.beginPath(); ctx.moveTo(fc[0].x,fc[0].y);
+    for(let i=1;i<4;i++) ctx.lineTo(fc[i].x,fc[i].y);
+    ctx.closePath(); ctx.fill();
+  });
+  ctx.fillStyle = topCol;
+  ctx.beginPath(); ctx.moveTo(t0.x,t0.y); ctx.lineTo(t1.x,t1.y); ctx.lineTo(t2.x,t2.y); ctx.lineTo(t3.x,t3.y); ctx.closePath();
+  ctx.fill();
+  if(strokeCol){ ctx.strokeStyle=strokeCol; ctx.lineWidth=1; ctx.stroke(); }
+}
+
+function drawRoundedDisplay(x, y, z, w, h, d, r){
+  const pts = roundRectPts(x, y, w, h, r, 5);
+  const bot = pts.map(([px,py])=>proj(px,py,z));
+  const top = pts.map(([px,py])=>proj(px,py,z+d));
+  ctx.fillStyle = '#1e242d';
+  for(let i=0;i<pts.length;i++){
+    const j=(i+1)%pts.length;
+    ctx.beginPath(); ctx.moveTo(bot[i].x,bot[i].y); ctx.lineTo(bot[j].x,bot[j].y);
+    ctx.lineTo(top[j].x,top[j].y); ctx.lineTo(top[i].x,top[i].y); ctx.closePath(); ctx.fill();
+  }
+  ctx.fillStyle = '#080a0f';
+  ctx.beginPath(); top.forEach((p,i)=>i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y)); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 1.2; ctx.stroke();
+
+  const g1=proj(x-w*0.35, y-h*0.42, z+d+0.1), g2=proj(x+w*0.38, y+h*0.35, z+d+0.1);
+  const grad = ctx.createLinearGradient(g1.x, g1.y, g2.x, g2.y);
+  grad.addColorStop(0, 'rgba(255,255,255,0.08)');
+  grad.addColorStop(0.5, 'rgba(255,255,255,0.01)');
+  grad.addColorStop(1, 'rgba(56,189,248,0.05)');
+  ctx.fillStyle = grad; ctx.fill();
+}
+
+function drawLens(x,y,z,r){
+  const p = proj(x,y,z), rr = r*p.f;
+  ctx.beginPath(); ctx.arc(p.x,p.y,rr,0,Math.PI*2); ctx.fillStyle='#2a2d32'; ctx.fill();
+  ctx.strokeStyle='#9ca3af'; ctx.lineWidth=1.5*p.f; ctx.stroke();
+  ctx.beginPath(); ctx.arc(p.x,p.y,rr*0.68,0,Math.PI*2); ctx.fillStyle='#0b1018'; ctx.fill();
+  const g = ctx.createRadialGradient(p.x-rr*0.2,p.y-rr*0.2,1,p.x,p.y,rr*0.65);
+  g.addColorStop(0,'rgba(96,165,250,0.6)'); g.addColorStop(0.6,'rgba(30,58,138,0.35)'); g.addColorStop(1,'rgba(0,0,0,0.9)');
+  ctx.fillStyle=g; ctx.fill();
+}
+
+let frames=0, lastFps=performance.now();
+function loop(now){
+  requestAnimationFrame(loop);
+  frames++;
+  if(now - lastFps > 500){
+    if(S.cfg.fps) document.getElementById('uiFps').textContent = Math.round(frames*1000/(now-lastFps))+' FPS';
+    frames=0; lastFps=now;
+  }
+  for(const k in S.cam) S.cam[k] += (S.tCam[k]-S.cam[k])*0.14;
+  for(const k in S.part) S.part[k] += (S.tPart[k]-S.part[k])*0.12;
+
+  ctx.save(); ctx.scale(dpr,dpr);
+  ctx.fillStyle='#1b1917'; ctx.fillRect(0,0,W,H);
+  const lg = ctx.createRadialGradient(W*0.5,H*0.48,10,W*0.5,H*0.48,W*0.85);
+  lg.addColorStop(0,`rgba(255,235,205,${0.15*S.cfg.light})`);
+  lg.addColorStop(1,'rgba(0,0,0,0.45)');
+  ctx.fillStyle=lg; ctx.fillRect(0,0,W,H);
+
+  box3D(0, 0, 0, 355, 275, 1.2, '#201d1a', '#141210', '#3d352d');
+  ctx.strokeStyle='rgba(255,255,255,0.045)'; ctx.lineWidth=1;
+  for(let gx=-168;gx<=168;gx+=28){ const a=proj(gx,-130,1.2),b=proj(gx,130,1.2); ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke(); }
+  for(let gy=-126;gy<=126;gy+=28){ const a=proj(-170,gy,1.2),b=proj(170,gy,1.2); ctx.beginPath();ctx.moveTo(a.x,a.y);ctx.lineTo(b.x,b.y);ctx.stroke(); }
+
+  box3D(-116, 0, 1.2, 108, 222, 0.5, '#191714', '#141210', '#483f36');
+  const z1 = proj(-116, 0, 2);
+  ctx.fillStyle='rgba(255,255,255,0.16)'; ctx.font=`600 ${Math.max(8,8.5*z1.f)}px sans-serif`; ctx.textAlign='center';
+  ctx.fillText('ДИСПЛЕЙ', z1.x, z1.y+3);
+
+  box3D(116, -64, 1.2, 104, 86, 3, '#262320', '#141210', '#4a433b');
+  for(let s=0;s<3;s++) box3D(86+s*30, -64, 4.2, 24, 68, 1, '#181614', '#111', '#38322c');
+  for(let i=0;i<S.screws;i++){
+    const sp = proj(82 + (i%3)*30, -84 + Math.floor(i/3)*16, 6.2);
+    ctx.beginPath(); ctx.arc(sp.x,sp.y,2.2*sp.f,0,Math.PI*2); ctx.fillStyle='#cbd5e1'; ctx.fill();
+  }
+
+  box3D(116, 48, 1.2, 104, 120, 0.5, '#191714', '#141210', '#483f36');
+  const z2 = proj(116, 48, 2);
+  ctx.fillStyle='rgba(255,255,255,0.14)'; ctx.font=`600 ${Math.max(8,8*z2.f)}px sans-serif`;
+  ctx.fillText('ЛОТОК ДЕТАЛЕЙ', z2.x, z2.y+3);
+
+  const theme = (S.order && S.order.theme) ? S.order.theme : MODELS[2];
+  drawChassis3D(theme);
+
+  const zBase = 10.3;
+  const camLift = Math.sin(S.part.cam*Math.PI)*24 + S.part.cam*2;
+  const camX = -22 + S.part.cam*138, camY = -76 + S.part.cam*124;
+  box3D(camX, camY, zBase+camLift, 38, 42, 4.8, '#272a30', '#16181c', '#6b7280');
+  drawLens(camX-8, camY-9, zBase+5+camLift, 8.2);
+  drawLens(camX+9, camY+9, zBase+5+camLift, 8.2);
+  box3D(24, -84, zBase, 34, 24, 3.8, '#22252a', '#121417', '#4b5563');
+
+  const shdLift = Math.sin(S.part.shd*Math.PI)*22 + S.part.shd*2;
+  const shdX = 28 + S.part.shd*88, shdY = -18 + S.part.shd*66;
+  box3D(28, -18, zBase, 28, 92, 2.4, '#181a1d', '#0f1012', '#374151');
+  box3D(shdX, shdY-28, zBase+2.4+shdLift, 20, 22, 1.4, '#cbd5e1', '#64748b', '#e2e8f0');
+  box3D(shdX, shdY, zBase+2.4+shdLift, 22, 28, 1.4, '#d1d5db', '#6b7280', '#f3f4f6');
+  box3D(shdX, shdY+28, zBase+2.4+shdLift, 18, 20, 1.4, '#cbd5e1', '#64748b', '#e2e8f0');
+  box3D(12, -30, zBase+1, 6, 16, 1, '#eab308', '#a16207', null);
+
+  const batLift = Math.sin(S.part.bat*Math.PI)*24 + S.part.bat*2;
+  const batX = -14 + S.part.bat*130, batY = 12 + S.part.bat*36;
+  box3D(batX-4, batY-8, zBase+batLift, 54, 88, 4.2, '#1d1f22', '#111214', '#383c42');
+  box3D(batX+13, batY+36, zBase+batLift, 88, 34, 4.2, '#1d1f22', '#111214', '#383c42');
+  const bp = proj(batX-4, batY-4, zBase+4.4+batLift);
+  ctx.fillStyle='#9ca3af'; ctx.font=`bold ${Math.max(7,7*bp.f)}px sans-serif`; ctx.textAlign='center';
+  ctx.fillText(' Li-ion', bp.x, bp.y);
+
+  const tapLift = S.part.tap * 24, tapX = -16 + S.part.tap*132, tapY = 82 - S.part.tap*34;
+  box3D(tapX, tapY, zBase+tapLift, 42, 18, 3.8, '#2f3237', '#1c1e21', '#525760');
+  const tp = proj(tapX, tapY, zBase+4+tapLift);
+  ctx.fillStyle='#9ca3af'; ctx.font=`${Math.max(6,5.5*tp.f)}px sans-serif`; ctx.textAlign='center'; ctx.fillText('TAPTIC', tp.x, tp.y+2);
+  box3D(12, 85, zBase, 14, 14, 2.8, '#374151', '#1f2937', '#6b7280');
+  box3D(32, 83, zBase, 22, 16, 2.8, '#22252a', '#141619', '#4b5563');
+
+  const scrLift = Math.sin(S.part.scr * Math.PI) * 34;
+  const scrX = -S.part.scr * 116, scrY = 0;
+  const scrZ = 10.6 - S.part.scr * 8.6 + scrLift;
+  drawRoundedDisplay(scrX, scrY, scrZ, 102, 214, 2.2, 16);
+  box3D(scrX, scrY-86, scrZ+2.3, 24, 7, 0.4, '#000', '#000', '#1e293b');
+  if(S.part.scr < 0.2 && S.order){
+    const sp = proj(scrX, scrY, scrZ+2.6);
+    ctx.fillStyle='#94a3b8'; ctx.font=`600 ${Math.max(8,9.5*sp.f)}px sans-serif`; ctx.textAlign='center';
+    ctx.fillText(S.order.model, sp.x, sp.y+3);
+  }
+
+  if(S.toolAnim && S.work){
+    S.toolAnim.t += 0.14;
+    const pts = S.toolAnim.pts;
+    const prog = 1 - (S.work.left / S.work.total);
+    const idx = Math.min(pts.length - 1, Math.floor(prog * pts.length));
+    const [tx, ty] = pts[idx];
+
+    const ringP = proj(tx, ty, 13.5);
+    ctx.save();
+    ctx.strokeStyle = 'rgba(251, 191, 36, 0.85)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(ringP.x, ringP.y, (6 + Math.sin(S.toolAnim.t*3)*2)*ringP.f, 0, Math.PI*2);
+    ctx.stroke();
+    ctx.restore();
+
+    const bob = Math.abs(Math.sin(S.toolAnim.t*3)) * 5;
+    const spin = Math.sin(S.toolAnim.t*6) * 2.5;
+    const tip = proj(tx, ty, 14.5 + bob);
+    ctx.save();
+    ctx.translate(tip.x, tip.y);
+
+    if(S.toolAnim.type === 'screw'){
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(-1.3, -24, 2.6, 24);
+      ctx.fillStyle = '#f59e0b';
+      ctx.fillRect(-4.5 + spin*0.3, -46, 9, 22);
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(-4.5 + spin*0.3, -38, 9, 4);
+    } else if(S.toolAnim.type === 'heat'){
+      const hg = ctx.createRadialGradient(0, 0, 2, 0, 0, 26);
+      hg.addColorStop(0, 'rgba(249,115,22,0.6)');
+      hg.addColorStop(1, 'rgba(249,115,22,0)');
+      ctx.fillStyle = hg;
+      ctx.beginPath(); ctx.arc(0, 0, 26, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = '#64748b'; ctx.fillRect(-3, -18, 6, 16);
+      ctx.fillStyle = '#0ea5e9'; ctx.fillRect(-6, -42, 12, 24);
+    } else if(S.toolAnim.type === 'pry'){
+      ctx.rotate(-0.35 + Math.sin(S.toolAnim.t*2.5)*0.18);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(-2.5, -42, 5, 42);
+    } else if(S.toolAnim.type === 'solder'){
+      ctx.fillStyle = 'rgba(226,232,240,0.45)';
+      ctx.beginPath();
+      ctx.arc(Math.sin(S.toolAnim.t*2)*4, -6 - (S.toolAnim.t*10)%24, 3.8, 0, Math.PI*2);
+      ctx.fill();
+      ctx.rotate(-0.25);
+      ctx.fillStyle = '#94a3b8'; ctx.fillRect(-1.2, -20, 2.4, 20);
+      ctx.fillStyle = '#ef4444'; ctx.fillRect(-4, -44, 8, 24);
+    }
+    ctx.restore();
+  }
+
+  ctx.restore();
+}
+
+genOrders(); render(); showMenu('main'); requestAnimationFrame(loop);
+</script>
+</body>
+</html>
